@@ -1,0 +1,103 @@
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.12'
+}
+
+group = 'pom.rewrite'
+version = project.mod_version
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.meteordev.org/releases'
+        content { includeGroup 'meteordevelopment' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
+configurations {
+    owoArchive {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    implementation 'meteordevelopment:orbit:0.2.4'
+    include 'meteordevelopment:orbit:0.2.4'
+
+    // This 26.3 build of NoFrills contains the separately licensed owo port.
+    owoArchive 'maven.modrinth:qpZgAErQ:gerF3bJn'
+}
+
+def owoJar = layout.buildDirectory.file('dependencies/owo-lib-26.3.jar')
+def localOwoArchive = providers.gradleProperty('owoArchiveFile')
+def owoSource = localOwoArchive.isPresent()
+        ? files(localOwoArchive.get())
+        : configurations.owoArchive
+
+def extractOwo = tasks.register('extractOwo') {
+    inputs.files(owoSource)
+    outputs.file(owoJar)
+
+    doLast {
+        def archive = owoSource.singleFile
+        def hash = MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex().toString()
+        if (hash != 'ae192d05b321eadeb1370ddb9420e277072178d50ae682765f40bf4eb7e5ec24') {
+            throw new GradleException('Unexpected NoFrills archive checksum.')
+        }
+
+        def destination = owoJar.get().asFile
+        destination.parentFile.mkdirs()
+        new ZipFile(archive).withCloseable { zip ->
+            def entry = zip.getEntry('META-INF/jars/owo-lib-26.3-SNAPSHOT.jar')
+            if (entry == null) {
+                throw new GradleException('The pinned NoFrills archive does not contain owo-lib.')
+            }
+            zip.getInputStream(entry).withCloseable { input ->
+                destination.withOutputStream { output -> input.transferTo(output) }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation files(owoJar).builtBy(extractOwo)
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.processResources {
+    def metadata = [
+        version: project.version,
+        minecraft: project.minecraft_version,
+        loader: project.loader_version,
+        fabricApi: project.fabric_api_version
+    ]
+    inputs.properties(metadata)
+    filesMatching('fabric.mod.json') {
+        expand(metadata)
+    }
+}
+
+tasks.jar {
+    dependsOn extractOwo
+    from(owoJar) { into 'META-INF/jars' }
+    from 'LICENSE'
+}

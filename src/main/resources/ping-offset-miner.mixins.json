@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "package": "pom.rewrite.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ClientMixin",
+    "ClientPlayerInteractionMixin",
+    "ConnectionMixin",
+    "DebugMonitorMixin",
+    "GameModeAccessor",
+    "GameRenderMixin",
+    "InventoryMixin",
+    "LevelRenderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": false
+  },
+  "client": [
+  ]
+}
